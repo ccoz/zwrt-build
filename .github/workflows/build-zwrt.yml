@@ -444,6 +444,9 @@ jobs:
           - **构建版本（\`DISTRIB_REVISION\`）**：\`${FW_REV}\`
           - **配置文件**：\`${CONFIG_FILE}\`
           - **默认管理地址与标识**：\`http://192.168.10.1\`（避开随身 Wi-Fi 与上级光猫常见 \`192.168.1.1\` 网段，用户 \`root\`，默认无密码；主机名 \`ZWRT\`，备注 \`ZWRT by YANG\`）
+          - **开箱即用网络与自适应 USB WAN 默认配置**（首启自动下发，不覆盖保留配置升级）：
+            - **接口与路由**：\`br-lan\` 桥接 \`lan2\`–\`lan4\`（移除无用 \`fttr0\`）；预建主出口 \`usbwan\`（DHCP、跃点 \`10\`）与备用 2.5G 有线出口 \`wan\`（\`lan1\`、DHCP、跃点 \`20\`），插上随身 Wi-Fi 或 2.5G 有线宽带即插即用；内置 \`hotplug.d/net/95-zwrt-usbwan-autobind\` 热插拔自适应绑定 \`eth1\`/\`usb0\` 等 USB 网卡并自动同步 NPU WAN 硬件加速
+            - **纯 IPv4 与 DNS 优化**：关闭 LAN 侧无公网出口的 ULA/RA/DHCPv6 广播，开启 \`dnsmasq\` \`filter_aaaa=1\`、\`allservers=1\`，上游默认使用 \`223.5.5.5\` + \`119.29.29.29\`（\`peerdns=0\`），关闭 \`rebind_protection\` 并移除强制 \`min_cache_ttl\`/\`use_stale_cache\`，无缝兼容后续启用 Prism (Mihomo Fake-IP) 与 AdGuardHome
           - **默认稳态 Wi-Fi 6 配置**：首启自动下发（不覆盖用户后续修改）——纯 \`WPA2-PSK\`（\`psk2\`）、\`country=CN\`、\`cell_density=0\`、5G \`HE80\` 信道 36（\`ZWRT-5G\`，默认开启）/ 2.4G \`HE20\` 信道 6（\`ZWRT-2.4G\`，默认关闭），默认密码 \`12345678\`（首次登录建议修改密码）
           - **USB 网卡与 NPU 优化**：
             - 内置全部 **18 个 USB 网卡 / 随身 Wi-Fi / 串口驱动**（\`rndis_host\`、\`cdc_ether\`、\`cdc_ncm\`、\`huawei_cdc_ncm\`、\`cdc_mbim\`、\`qmi_wwan\`、\`cdc_eem\`、\`cdc_subset\`、\`r8152\` + 固件、\`asix\`、\`ax88179_178a\`、\`aqc111\`、\`ipheth\` + \`usbmuxd\`、\`usb-modeswitch\`、\`uqmi\`/\`umbim\`/\`comgt-ncm\` + LuCI 协议页、\`usbutils\`）

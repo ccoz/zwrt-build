@@ -18,8 +18,12 @@
   ```
 - 彻底解决默认 `loop` 模式下 **Wi-Fi WOE → NPU 硬件流卸载 → USB WAN（`usb0`/`eth1`）触发 `qmg enq_drop` 断流**的问题，无需关闭 `flow_offloading_hw=1` 或 Wi-Fi WOE。
 
-### 3. 纯路由网络、默认 Wi-Fi 6 与精选插件
+### 3. 纯路由网络、自适应 USB WAN、默认 Wi-Fi 6 与精选插件
 - **默认管理与设备标识**：LAN IP 为 **`192.168.10.1`**（编译期同步修改 `config_generate` 与 `99-zte-onu-network`），与常见 USB 随身 WiFi / 上级光猫（`192.168.1.1` / `192.168.0.1` / `192.168.100.1`）彻底避开网段冲突；默认主机名 **`ZWRT`**，备注 **`ZWRT by YANG`**。
+- **开箱即用纯 IPv4 网络与自适应 USB WAN**（`files/etc/uci-defaults/99-zwrt-build-defaults` + `files/etc/hotplug.d/net/95-zwrt-usbwan-autobind`，仅首次清洁开机下发，不覆盖保留配置升级）：
+  - **接口与路由**：`br-lan` 桥接 `lan2`/`lan3`/`lan4`（移除无用的 `fttr0`）；预建主出口 **`usbwan`**（DHCP、跃点 `10`、`autobind='1'`）与备用 2.5G 有线出口 **`wan`**（`lan1`、DHCP、跃点 `20`），防火墙 `wan` 区域绑定 `wan` + `usbwan`。
+  - **USB 网卡自适应热插拔**：首启及后续热插拔时自动识别 USB 以太网设备（如 `eth1` / `usb0` 等 `*/usb*` 网卡）并绑定至 `usbwan`，同时刷新 NPU WAN 硬件加速状态（不抢占已在线设备，也不覆盖用户改用的 QMI/MBIM/静态协议；如需禁用可在 UCI 设置 `network.usbwan.autobind='0'`）。
+  - **纯 IPv4 与 DNS 优化**：关闭 LAN 侧无公网出口的 ULA 与 RA/DHCPv6 广播；`usbwan` 与 `wan` 默认关闭上级推送 DNS（`peerdns='0'`），使用公共 DNS `223.5.5.5` + `119.29.29.29`；`dnsmasq` 开启 `filter_aaaa='1'`、`allservers='1'`，关闭 `rebind_protection`，移除 `min_cache_ttl` 与 `use_stale_cache`，兼顾直连解析速度与后续启用 Prism (Mihomo Fake-IP) / AdGuardHome。
 - **开箱稳态 Wi-Fi 6 默认配置**（`files/etc/hotplug.d/ieee80211/95-zwrt-wifi-init`，仅首次开机生效，不覆盖用户修改）：
   - 国家代码 `CN`，关闭无线信号覆盖密度（`cell_density=0`）。
   - 加密方式为纯 **`WPA2-PSK`（`psk2`）**，默认密码 **`12345678`**（首次登录建议修改密码）。
@@ -40,12 +44,11 @@
 
 1. **刷机**：在现有 ZWRT 后台「系统 → 备份与升级」上传 `zwrt-g7615av5-usbwan-squashfs-sysupgrade-*.bin`，建议**取消勾选「保留配置」**（或 SSH 执行 `sysupgrade -n /tmp/<固件>.bin`）。
 2. **登录后台**：刷完重启后，访问 **`http://192.168.10.1`**（用户名 `root`，默认无密码）。
-3. **接入 USB 随身 WiFi**：
-   - 将 USB 随身 WiFi 插入 G7615AV5 的 USB 口，在「网络 → 接口 → 设备」中即可看到自动识别出的 `usb0` 或 `eth1`（亦可通过 `lsusb` / `dmesg` 确认）。
-   - 在「网络 → 接口」新建接口 `wan`：协议选 **DHCP 客户端**（若为 QMI/MBIM/NCM 4G/5G 网卡则选对应协议）、设备选 `usb0`（或 `eth1`）、防火墙区域选 **`wan`**，保存并应用即可上网。
+3. **接入 USB 随身 WiFi / 2.5G 有线 WAN（开箱即用）**：
+   - 将 USB 随身 WiFi 插入 G7615AV5 的 USB 口，固件会自动识别网卡名称（`eth1` / `usb0` 等）并绑定至主出口 **`usbwan`**（跃点 `10`、公共 DNS `223.5.5.5` / `119.29.29.29`），无需手工新建接口即可直接上网（若为 QMI/MBIM/NCM 蜂窝模块，则按需切换对应协议）。
+   - **2.5G 网口（`lan1`）** 已默认预留为备用有线 **`wan`**（跃点 `20`），直接接入上级光猫/主路由即可作有线主/备出口并自动启用 NPU 硬件转发；若希望把 `lan1` 当作内网 2.5G LAN 使用，在后台删除 `wan` 并将 `lan1` 加入 `br-lan` 即可。
    - 如需验证 NPU USB WAN 硬件加速状态，可在 SSH / TTYD 执行：
      ```bash
      cat /sys/module/npu/parameters/usb_wan_egress   # 应输出 direct
-     /usr/libexec/zx279133-wan-ports --status        # active= 中应包含 usb0 / eth1
+     /usr/libexec/zx279133-wan-ports --status        # active= 中应包含 eth1 / usb0 / lan1
      ```
-   - 如需改用 **2.5G 网口（`lan1`）** 接上级光猫作有线 WAN，先在「网络 → 接口 → 设备 → `br-lan`」中取消勾选 `lan1`，再将 `wan` 设备绑定为 `lan1` 即可（同样自动启用 NPU 硬件转发）。

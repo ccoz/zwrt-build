@@ -1,7 +1,8 @@
 #!/bin/sh
 # Custom defaults for ccoz/zwrt-build (USBWAN branch, ZTE ZXHN G7615AV5 pure router)
+# Runs after 99-zte-onu-network and before 99-zx279133-wan-ports on clean first boot.
 # Default LAN IP (192.168.10.1) and PON TX off are baked into ROM at build time.
-# Keeps IPv6 and MT7916 WOE hardware offload enabled.
+# Keeps MT7916 WOE + NPU hardware offload (usb_wan_egress=direct) enabled.
 grep -qs ' / overlay ' /proc/mounts || exit 0
 
 KEPT=
@@ -19,6 +20,29 @@ is_new() {
 	fi
 }
 
+detect_usb_netdev() {
+	local path dev devpath devtype
+	for path in /sys/class/net/*; do
+		[ -e "$path/device" ] || continue
+		dev="${path##*/}"
+		case "$dev" in
+			lo|eth0|lan*|pon|fttr*|mini-olt|br-*|phy*|wlan*|wwan*|tailscale*)
+				continue
+				;;
+		esac
+		devtype="$(cat "$path/type" 2>/dev/null || echo 0)"
+		[ "$devtype" = "1" ] || continue
+		devpath="$(readlink -f "$path/device" 2>/dev/null || true)"
+		case "$devpath" in
+			*/usb*)
+				echo "$dev"
+				return 0
+				;;
+		esac
+	done
+	echo "eth1"
+}
+
 # 1. System identity & timezone on clean first boot
 if is_new system && uci -q get system.@system[0] >/dev/null 2>&1; then
 	uci set system.@system[0].hostname='ZWRT'
@@ -28,13 +52,115 @@ if is_new system && uci -q get system.@system[0] >/dev/null 2>&1; then
 	uci commit system
 fi
 
-# 2. Point luci-app-fwupdate to ccoz/zwrt-build
+# 2. Pure IPv4 network defaults:
+#    - br-lan keeps lan2/lan3/lan4 (removes unused fttr0; reserves 2.5G lan1 for wired WAN)
+#    - usbwan (primary, metric 10, auto-detected USB netdev fallback eth1)
+#    - wan (reserved/backup 2.5G wired WAN on lan1, metric 20)
+#    - public DNS (223.5.5.5 / 119.29.29.29) with peerdns=0
+if [ -f /etc/config/network ] && is_new network; then
+	uci -q delete network.globals.ula_prefix
+
+	uci -q show network | while IFS= read -r line; do
+		case "$line" in
+			network.*=device)
+				sec="${line%%=*}"
+				if [ "$(uci -q get "$sec.name")" = "br-lan" ]; then
+					uci -q del_list "$sec.ports=fttr0"
+					uci -q del_list "$sec.ports=lan1"
+				fi
+				;;
+		esac
+	done
+
+	uci -q delete network.lan.ip6assign
+	uci set network.lan.delegate='0'
+
+	usb_dev="$(detect_usb_netdev)"
+	uci set network.usbwan='interface'
+	uci set network.usbwan.proto='dhcp'
+	uci set network.usbwan.device="$usb_dev"
+	uci set network.usbwan.sendclientid='auto'
+	uci set network.usbwan.multipath='off'
+	uci set network.usbwan.metric='10'
+	uci set network.usbwan.peerdns='0'
+	uci -q delete network.usbwan.dns
+	uci add_list network.usbwan.dns='223.5.5.5'
+	uci add_list network.usbwan.dns='119.29.29.29'
+	uci set network.usbwan.delegate='0'
+	uci set network.usbwan.ipv6='0'
+	uci set network.usbwan.autobind='1'
+
+	uci set network.wan='interface'
+	uci set network.wan.proto='dhcp'
+	uci set network.wan.device='lan1'
+	uci set network.wan.metric='20'
+	uci set network.wan.peerdns='0'
+	uci -q delete network.wan.dns
+	uci add_list network.wan.dns='223.5.5.5'
+	uci add_list network.wan.dns='119.29.29.29'
+	uci set network.wan.delegate='0'
+	uci set network.wan.ipv6='0'
+	uci set network.wan.auto='1'
+
+	uci commit network
+fi
+
+# 3. DHCP & DNS tuning (pure IPv4 + Prism Fake-IP / AdGuardHome friendly)
+if [ -f /etc/config/dhcp ] && is_new dhcp; then
+	if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+		uci set dhcp.@dnsmasq[0].filter_aaaa='1'
+		uci set dhcp.@dnsmasq[0].rebind_protection='0'
+		uci set dhcp.@dnsmasq[0].allservers='1'
+		uci -q delete dhcp.@dnsmasq[0].min_cache_ttl
+		uci -q delete dhcp.@dnsmasq[0].use_stale_cache
+	fi
+
+	if uci -q get dhcp.lan >/dev/null 2>&1; then
+		uci set dhcp.lan.dhcpv6='disabled'
+		uci set dhcp.lan.ra='disabled'
+		uci set dhcp.lan.ndp='disabled'
+		uci -q delete dhcp.lan.ra_slaac
+		uci -q delete dhcp.lan.max_preferred_lifetime
+		uci -q delete dhcp.lan.max_valid_lifetime
+	fi
+
+	uci set dhcp.wan='dhcp'
+	uci set dhcp.wan.interface='wan'
+	uci set dhcp.wan.ignore='1'
+
+	uci set dhcp.usbwan='dhcp'
+	uci set dhcp.usbwan.interface='usbwan'
+	uci set dhcp.usbwan.ignore='1'
+
+	uci commit dhcp
+fi
+
+# 4. Firewall WAN zone covers wan + usbwan (drops unused wan6)
+if [ -f /etc/config/firewall ] && is_new firewall; then
+	uci -q show firewall | while IFS= read -r line; do
+		case "$line" in
+			firewall.*=zone)
+				sec="${line%%=*}"
+				if [ "$(uci -q get "$sec.name")" = "wan" ]; then
+					uci -q del_list "$sec.network=wan6"
+					uci -q del_list "$sec.network=wan"
+					uci -q del_list "$sec.network=usbwan"
+					uci -q add_list "$sec.network=wan"
+					uci -q add_list "$sec.network=usbwan"
+				fi
+				;;
+		esac
+	done
+	uci commit firewall
+fi
+
+# 5. Point luci-app-fwupdate to ccoz/zwrt-build
 if [ -f /etc/config/fwupdate ] && is_new fwupdate; then
 	uci set fwupdate.main.repo='ccoz/zwrt-build'
 	uci commit fwupdate
 fi
 
-# 3. Prism clean defaults (offline mihomo core, MetaCubeXD UI & lite geodata pre-bundled)
+# 6. Prism clean defaults (offline mihomo core, MetaCubeXD UI & lite geodata pre-bundled)
 if [ -f /etc/config/prism ] && is_new prism; then
 	uci set prism.config.enabled='0'
 	uci set prism.config.bypass_quic='1'

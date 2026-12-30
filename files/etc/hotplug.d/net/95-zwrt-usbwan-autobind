@@ -1,0 +1,80 @@
+#!/bin/sh
+# Auto-bind USB Ethernet netdevs (e.g. eth1 / usb0 / enx*) to the 'usbwan' interface.
+# Wrapped in a subshell because /sbin/hotplug-call sources scripts with '.'.
+(
+[ "$ACTION" = "add" ] || exit 0
+[ -n "$INTERFACE" ] || exit 0
+grep -qs ' / overlay ' /proc/mounts || exit 0
+[ -f /etc/config/network ] || exit 0
+
+# Only handle Ethernet-type (ARPHRD_ETHER=1) USB network interfaces; skip raw cellular wwan*
+case "$INTERFACE" in
+	lo|eth0|lan*|pon|fttr*|mini-olt|br-*|phy*|wlan*|wwan*|tailscale*)
+		exit 0
+		;;
+esac
+
+[ -e "/sys/class/net/$INTERFACE/device" ] || exit 0
+devtype="$(cat "/sys/class/net/$INTERFACE/type" 2>/dev/null || echo 0)"
+[ "$devtype" = "1" ] || exit 0
+
+devpath="$(readlink -f "/sys/class/net/$INTERFACE/device" 2>/dev/null || true)"
+case "$devpath" in
+	*/usb*) ;;
+	*) exit 0 ;;
+esac
+
+lock_dir="/tmp/zwrt-usbwan-autobind.lock"
+tries=0
+while ! mkdir "$lock_dir" 2>/dev/null; do
+	tries=$((tries + 1))
+	[ "$tries" -ge 20 ] && exit 0
+	sleep 1
+done
+trap 'rmdir "$lock_dir" 2>/dev/null' EXIT INT TERM
+
+# Only adapt an existing DHCP 'usbwan' interface unless user disabled autobind
+[ "$(uci -q get network.usbwan)" = "interface" ] || exit 0
+[ "$(uci -q get network.usbwan.proto)" = "dhcp" ] || exit 0
+[ "$(uci -q get network.usbwan.autobind)" = "0" ] && exit 0
+
+cur_dev="$(uci -q get network.usbwan.device)"
+if [ "$cur_dev" = "$INTERFACE" ]; then
+	# Already bound; ensure NPU WAN port role is synced on hotplug
+	[ -x /usr/libexec/zx279133-wan-ports ] && /usr/libexec/zx279133-wan-ports >/dev/null 2>&1 || true
+	exit 0
+fi
+
+# Do not steal usbwan if the currently configured USB device is still attached
+if [ -n "$cur_dev" ] && [ -d "/sys/class/net/$cur_dev" ]; then
+	exit 0
+fi
+
+# Do not grab a device already explicitly bound to another UCI interface or bridge
+in_use=0
+while IFS= read -r line; do
+	case "$line" in
+		network.usbwan.*) continue ;;
+		network.*.device=\'*"$INTERFACE"*\'|network.*.ports=\'*"$INTERFACE"*\')
+			# Exact token check via UCI values
+			sec="${line%%=*}"
+			for tok in $(uci -q get "$sec" 2>/dev/null); do
+				if [ "$tok" = "$INTERFACE" ]; then
+					in_use=1
+					break
+				fi
+			done
+			;;
+	esac
+	[ "$in_use" -eq 1 ] && break
+done <<EOF
+$(uci -q show network)
+EOF
+[ "$in_use" -eq 1 ] && exit 0
+
+uci -q set "network.usbwan.device=$INTERFACE"
+uci -q commit network
+ubus call network reload >/dev/null 2>&1 || true
+[ -x /usr/libexec/zx279133-wan-ports ] && /usr/libexec/zx279133-wan-ports >/dev/null 2>&1 || true
+logger -t zwrt-usbwan "Auto-bound usbwan to USB netdev $INTERFACE (previous: ${cur_dev:-unset})"
+)
