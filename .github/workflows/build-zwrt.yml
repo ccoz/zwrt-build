@@ -291,6 +291,9 @@ jobs:
             if [ -d zwrt/files/etc/uci-defaults ]; then
               find zwrt/files/etc/uci-defaults -type f -exec chmod 0755 {} +
             fi
+            if [ -d zwrt/files/etc/hotplug.d ]; then
+              find zwrt/files/etc/hotplug.d -type f -exec chmod 0755 {} +
+            fi
           fi
 
           if [ "${BUILD_INITRAMFS}" = "true" ]; then
@@ -440,7 +443,8 @@ jobs:
           - **上游源码**：[\`vhu231/ZWRT-Mod@${UPSTREAM_SHA}\`](https://github.com/vhu231/ZWRT-Mod/commit/${UPSTREAM_SHA})（${UPSTREAM_MSG}）
           - **构建版本（\`DISTRIB_REVISION\`）**：\`${FW_REV}\`
           - **配置文件**：\`${CONFIG_FILE}\`
-          - **默认管理地址**：\`http://192.168.10.1\`（避开随身 Wi-Fi 与上级光猫常见 \`192.168.1.1\` 网段，用户 \`root\`，默认无密码）
+          - **默认管理地址与标识**：\`http://192.168.10.1\`（避开随身 Wi-Fi 与上级光猫常见 \`192.168.1.1\` 网段，用户 \`root\`，默认无密码；主机名 \`ZWRT\`，备注 \`ZWRT by YANG\`）
+          - **默认稳态 Wi-Fi 6 配置**：首启自动下发（不覆盖用户后续修改）——纯 \`WPA2-PSK\`（\`psk2\`）、\`country=CN\`、\`cell_density=0\`、5G \`HE80\` 信道 36（\`ZWRT-5G\`，默认开启）/ 2.4G \`HE20\` 信道 6（\`ZWRT-2.4G\`，默认关闭），默认密码 \`12345678\`（首次登录建议修改密码）
           - **USB 网卡与 NPU 优化**：
             - 内置全部 **18 个 USB 网卡 / 随身 Wi-Fi / 串口驱动**（\`rndis_host\`、\`cdc_ether\`、\`cdc_ncm\`、\`huawei_cdc_ncm\`、\`cdc_mbim\`、\`qmi_wwan\`、\`cdc_eem\`、\`cdc_subset\`、\`r8152\` + 固件、\`asix\`、\`ax88179_178a\`、\`aqc111\`、\`ipheth\` + \`usbmuxd\`、\`usb-modeswitch\`、\`uqmi\`/\`umbim\`/\`comgt-ncm\` + LuCI 协议页、\`usbutils\`）
             - ROM 编译期原生写入 \`/etc/modules.d/30-zte-npu\` = \`npu vlan_offload=1 usb_wan_egress=direct\`，彻底解决 Wi-Fi WOE → NPU 硬件流卸载 → USB WAN 触发 \`qmg enq_drop\` 断流问题（保持 \`flow_offloading_hw=1\` 与 Wi-Fi WOE 全开）

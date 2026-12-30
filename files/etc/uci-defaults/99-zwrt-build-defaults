@@ -19,8 +19,10 @@ is_new() {
 	fi
 }
 
-# 1. Timezone on clean first boot
+# 1. System identity & timezone on clean first boot
 if is_new system && uci -q get system.@system[0] >/dev/null 2>&1; then
+	uci set system.@system[0].hostname='ZWRT'
+	uci set system.@system[0].description='ZWRT by YANG'
 	uci set system.@system[0].zonename='Asia/Shanghai'
 	uci set system.@system[0].timezone='CST-8'
 	uci commit system

@@ -18,8 +18,13 @@
   ```
 - 彻底解决默认 `loop` 模式下 **Wi-Fi WOE → NPU 硬件流卸载 → USB WAN（`usb0`/`eth1`）触发 `qmg enq_drop` 断流**的问题，无需关闭 `flow_offloading_hw=1` 或 Wi-Fi WOE。
 
-### 3. 纯路由网络与精选插件
-- **默认 LAN IP 改为 `192.168.10.1`**（编译期同步修改 `config_generate` 与 `99-zte-onu-network`），与常见 USB 随身 WiFi / 上级光猫（`192.168.1.1` / `192.168.0.1` / `192.168.100.1`）彻底避开网段冲突。
+### 3. 纯路由网络、默认 Wi-Fi 6 与精选插件
+- **默认管理与设备标识**：LAN IP 为 **`192.168.10.1`**（编译期同步修改 `config_generate` 与 `99-zte-onu-network`），与常见 USB 随身 WiFi / 上级光猫（`192.168.1.1` / `192.168.0.1` / `192.168.100.1`）彻底避开网段冲突；默认主机名 **`ZWRT`**，备注 **`ZWRT by YANG`**。
+- **开箱稳态 Wi-Fi 6 默认配置**（`files/etc/hotplug.d/ieee80211/95-zwrt-wifi-init`，仅首次开机生效，不覆盖用户修改）：
+  - 国家代码 `CN`，关闭无线信号覆盖密度（`cell_density=0`）。
+  - 加密方式为纯 **`WPA2-PSK`（`psk2`）**，默认密码 **`12345678`**（首次登录建议修改密码）。
+  - **5G（`ZWRT-5G`）**：默认**开启**，`HE80` 频宽 + 固定非 DFS 信道 `36`。
+  - **2.4G（`ZWRT-2.4G`）**：默认**关闭**，`HE20` 频宽 + 信道 `6`（后台一键启用即可直接生效）。
 - **默认关闭光口 PON 激光发射**（`pon.config` 设为 `enabled='0'`，保留底层 `zte-pon-tools` 以维持原厂 MAC）。
 - **内置应用**：`Design` + `Argon` 主题、预打包离线 Prism 三件套（`mihomo-zxsec` + 精简字体 `MetaCubeXD` + `geoip/geosite-lite`）、**`AdGuardHome`**（`adguardhome` + `luci-app-adguardhome`）、`Tailscale`、`luci-app-zte-sqm`、**`luci-app-zte-audit`**（NPU 行为审计）、**`luci-app-ramfree`**（一键释放内存）、`luci-app-fwupdate`、`WOL`、`TTYD`、基础 USB 存储驱动与 `automount`、`ZRAM lzo-rle`、`br-lan` 组播 `NOTRACK` 优化与 BootWeb 统一 UBI 支持。
 - **精简移除**：`luci-app-zte-pon`、FTTR、`zmesh`、`usteer`、WireGuard、Samba4、Diskman、IPTV、DDNS、UPnP、USB 打印 `p910nd`、通用 USB 串口驱动（`ch341`/`cp210x`/`ftdi`）、`WinBox`、`cpufreq` 等。

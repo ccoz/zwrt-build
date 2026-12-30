@@ -213,6 +213,8 @@ REQUIRED_FILES=(
   sbin/uqmi
   sbin/umbim
   etc/init.d/adguardhome
+  etc/hotplug.d/ieee80211/95-zwrt-wifi-init
+  etc/uci-defaults/99-zwrt-build-defaults
   lib/preinit/86_zte_wlan_caldata
   etc/modules.d/30-zte-npu
   etc/modules-boot.d/30-zte-npu
@@ -239,11 +241,13 @@ if ! printf '%s\n' "$npu_modline" | grep -q 'usb_wan_egress=direct' || ! printf 
 fi
 echo "  [+] /etc/modules.d/30-zte-npu verified: $npu_modline"
 
-echo "[*] Checking default LAN IP (192.168.10.1) & PON TX off..."
+echo "[*] Checking default LAN IP (192.168.10.1), PON TX off, hostname & Wi-Fi 6 defaults..."
 unsquashfs -cat "$ROOTFS" bin/config_generate | grep -q '192\.168\.10\.1' || { echo "[ERROR] /bin/config_generate missing 192.168.10.1" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zte-onu-network | grep -q '192\.168\.10\.1' || { echo "[ERROR] /etc/uci-defaults/99-zte-onu-network missing 192.168.10.1" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/config/pon | grep -q "option enabled '0'" || { echo "[ERROR] /etc/config/pon not defaulting to enabled=0" >&2; exit 1; }
-echo "  [+] Default LAN IP=192.168.10.1 & PON TX=off verified"
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "description='ZWRT by YANG'" || { echo "[ERROR] 99-zwrt-build-defaults missing hostname/description" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/hotplug.d/ieee80211/95-zwrt-wifi-init | grep -q "ssid=ZWRT-5G" || { echo "[ERROR] 95-zwrt-wifi-init missing ZWRT-5G default" >&2; exit 1; }
+echo "  [+] Default LAN IP=192.168.10.1, PON TX=off, hostname=ZWRT & Wi-Fi 6 defaults verified"
 
 echo "[*] Checking BootWeb unified-UBI sysupgrade support in /lib/upgrade/platform.sh..."
 bootweb_hits="$(unsquashfs -cat "$ROOTFS" lib/upgrade/platform.sh | grep -c 'zte_find_ubi_vol "$(zte_find_ubi "$ubi")" kernel' || true)"

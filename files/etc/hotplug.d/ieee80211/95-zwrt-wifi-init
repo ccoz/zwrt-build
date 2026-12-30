@@ -1,0 +1,114 @@
+#!/bin/sh
+# Initialize conservative Wi-Fi 6 defaults once on first persistent flash boot
+# (runs after 09-zte-mt76-mac and 10-wifi-detect; never overwrites user edits).
+# Wrapped in a subshell because /sbin/hotplug-call sources scripts with '.'.
+(
+[ "$ACTION" = "add" ] || exit 0
+grep -qs ' / overlay ' /proc/mounts || exit 0
+[ -f /etc/config/wireless ] || exit 0
+
+lock_dir="/tmp/zwrt-wifi-init.lock"
+tries=0
+while ! mkdir "$lock_dir" 2>/dev/null; do
+	tries=$((tries + 1))
+	[ "$tries" -ge 30 ] && exit 0
+	sleep 1
+done
+trap 'rmdir "$lock_dir" 2>/dev/null' EXIT INT TERM
+
+. /lib/functions.sh
+
+changed=0
+
+device_has_custom_ssid() {
+	local target_dev="$1"
+	local found=0
+	_check_iface() {
+		local sec="$1" dev mode ssid
+		config_get dev "$sec" device
+		[ "$dev" = "$target_dev" ] || return 0
+		config_get mode "$sec" mode
+		[ "$mode" = "ap" ] || return 0
+		config_get ssid "$sec" ssid
+		case "$ssid" in
+			""|OpenWrt|ZWRT|ZWRT-2G|ZWRT-5G|ZWRT-6G|ZWRT-2.4G) ;;
+			*) found=1 ;;
+		esac
+	}
+	config_foreach _check_iface wifi-iface
+	[ "$found" -eq 1 ]
+}
+
+init_wifi_device() {
+	local sec="$1" applied band
+	config_get applied "$sec" zwrt_wifi_init_applied
+	[ "$applied" = "1" ] && return 0
+
+	# Preserve user-customized radio settings across keep-settings sysupgrade
+	if device_has_custom_ssid "$sec"; then
+		uci -q set "wireless.$sec.zwrt_wifi_init_applied=1"
+		changed=1
+		return 0
+	fi
+
+	config_get band "$sec" band
+	uci -q set "wireless.$sec.country=CN"
+	uci -q set "wireless.$sec.cell_density=0"
+	if [ "$band" = "5g" ]; then
+		uci -q set "wireless.$sec.htmode=HE80"
+		uci -q set "wireless.$sec.channel=36"
+		uci -q set "wireless.$sec.disabled=0"
+	elif [ "$band" = "2g" ]; then
+		uci -q set "wireless.$sec.htmode=HE20"
+		uci -q set "wireless.$sec.channel=6"
+		uci -q set "wireless.$sec.disabled=1"
+	fi
+	uci -q set "wireless.$sec.zwrt_wifi_init_applied=1"
+	changed=1
+}
+
+init_wifi_iface() {
+	local sec="$1" applied mode dev band ssid
+	config_get applied "$sec" zwrt_wifi_init_applied
+	[ "$applied" = "1" ] && return 0
+
+	config_get mode "$sec" mode
+	[ "$mode" = "ap" ] || return 0
+
+	config_get dev "$sec" device
+	[ -n "$dev" ] || return 0
+
+	config_get ssid "$sec" ssid
+	case "$ssid" in
+		""|OpenWrt|ZWRT|ZWRT-2G|ZWRT-5G|ZWRT-6G|ZWRT-2.4G)
+			band="$(uci -q get "wireless.$dev.band")"
+			if [ "$band" = "5g" ]; then
+				uci -q set "wireless.$sec.ssid=ZWRT-5G"
+			elif [ "$band" = "2g" ]; then
+				uci -q set "wireless.$sec.ssid=ZWRT-2.4G"
+			else
+				uci -q set "wireless.$sec.ssid=ZWRT-$dev"
+			fi
+			uci -q set "wireless.$sec.encryption=psk2"
+			uci -q set "wireless.$sec.key=12345678"
+			uci -q set "wireless.$sec.disabled=0"
+			;;
+		*)
+			# User already customized SSID; leave untouched.
+			;;
+	esac
+
+	uci -q set "wireless.$sec.zwrt_wifi_init_applied=1"
+	changed=1
+}
+
+config_load wireless
+config_foreach init_wifi_device wifi-device
+config_foreach init_wifi_iface wifi-iface
+
+if [ "$changed" != "0" ]; then
+	uci -q commit wireless
+	ubus call network reload >/dev/null 2>&1 || true
+	ubus call network.wireless retry >/dev/null 2>&1 || true
+fi
+)
