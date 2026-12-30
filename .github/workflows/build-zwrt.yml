@@ -177,16 +177,22 @@ jobs:
               pon_mk.write_text(s2, encoding="utf-8")
               print("  [+] Trimmed luci-app-zte-pon from", pon_mk)
 
-          # 2. Config.in: drop forced select for luci-app-zte-pon (keep luci-proto-wireguard)
+          # 2. Config.in: drop forced selects for luci-app-zte-pon and WireGuard
           cfg_in = Path("target/linux/zte/image/Config.in")
           c = cfg_in.read_text(encoding="utf-8")
+          drop_selects = (
+              "select PACKAGE_luci-app-zte-pon",
+              "select PACKAGE_kmod-wireguard",
+              "select PACKAGE_wireguard-tools",
+              "select PACKAGE_luci-proto-wireguard",
+          )
           c2 = "\n".join(
               line for line in c.splitlines()
-              if "select PACKAGE_luci-app-zte-pon" not in line
+              if not any(tok in line for tok in drop_selects)
           ) + "\n"
           if c2 != c:
               cfg_in.write_text(c2, encoding="utf-8")
-              print("  [+] Removed forced luci-app-zte-pon select in", cfg_in)
+              print("  [+] Removed forced luci-app-zte-pon & WireGuard selects in", cfg_in)
 
           # 3. zte_g7615av5.mk: trim FTTR (zte-fttrd, luci-app-zte-fttr) and Mesh (zmesh*)
           board_mk = Path("target/linux/zte/image/boards/community/zte_g7615av5.mk")
@@ -438,8 +444,8 @@ jobs:
           - **USB 网卡与 NPU 优化**：
             - 内置全部 **18 个 USB 网卡 / 随身 Wi-Fi / 串口驱动**（\`rndis_host\`、\`cdc_ether\`、\`cdc_ncm\`、\`huawei_cdc_ncm\`、\`cdc_mbim\`、\`qmi_wwan\`、\`cdc_eem\`、\`cdc_subset\`、\`r8152\` + 固件、\`asix\`、\`ax88179_178a\`、\`aqc111\`、\`ipheth\` + \`usbmuxd\`、\`usb-modeswitch\`、\`uqmi\`/\`umbim\`/\`comgt-ncm\` + LuCI 协议页、\`usbutils\`）
             - ROM 编译期原生写入 \`/etc/modules.d/30-zte-npu\` = \`npu vlan_offload=1 usb_wan_egress=direct\`，彻底解决 Wi-Fi WOE → NPU 硬件流卸载 → USB WAN 触发 \`qmg enq_drop\` 断流问题（保持 \`flow_offloading_hw=1\` 与 Wi-Fi WOE 全开）
-          - **纯路由精简**：默认关闭光口 PON 激光（保留 \`zte-pon-tools\` 原厂 MAC），精简 \`luci-app-zte-pon\`、FTTR、\`zmesh\` 与 \`usteer\`
-          - **软件与离线包**：保留 \`Design\` + \`Argon\` 主题、离线 Prism 三件套（\`${BUNDLE_PRISM}\`）、\`Tailscale\`、\`WireGuard\`、\`SQM\`、\`IPTV\`、\`Samba4\` + \`Diskman\`、\`DDNS\`/\`UPnP\`/\`WOL\`/\`TTYD\`，并自动通过 \`scripts/verify_usbwan_firmware.sh\` 全量镜像校验
+          - **纯路由精简**：默认关闭光口 PON 激光（保留 \`zte-pon-tools\` 原厂 MAC），精简 \`luci-app-zte-pon\`、FTTR、\`zmesh\`、\`usteer\`、WireGuard、Samba4、Diskman、IPTV、DDNS、UPnP、USB 打印 \`p910nd\` 与通用 USB 串口驱动
+          - **软件与离线包**：保留 \`Design\` + \`Argon\` 主题、离线 Prism 三件套（\`${BUNDLE_PRISM}\`）、\`AdGuardHome\`、\`Tailscale\`、\`SQM\`、\`zte-audit\`（NPU 行为审计）、\`ramfree\`（一键释放内存）、\`WOL\`、\`TTYD\`、\`fwupdate\`，并自动通过 \`scripts/verify_usbwan_firmware.sh\` 全量镜像校验
 
           > 从 \`main\` 分支或其他固件切换至 \`USBWAN\` 分支时，建议在 LuCI 升级页**取消勾选「保留配置」**（或 SSH 执行 \`sysupgrade -n\`）；刷完后请访问 **\`http://192.168.10.1\`**。
           EOF

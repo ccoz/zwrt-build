@@ -35,13 +35,7 @@ if [ -z "$DONE" ] && is_new firewall && uci -q get firewall.@defaults[0] >/dev/n
 	uci commit firewall
 fi
 
-# 2. Keep USB print server disabled by default (enable on demand in LuCI)
-if is_new p910nd && uci -q get p910nd.@p910nd[0] >/dev/null 2>&1; then
-	uci set p910nd.@p910nd[0].enabled='0'
-	uci commit p910nd
-fi
-
-# 3. Pin ZRAM lzo-rle & domestic NTP servers
+# 2. Pin ZRAM lzo-rle & domestic NTP servers
 if [ -z "$DONE" ] && uci -q get system.@system[0] >/dev/null; then
 	if is_new system; then
 		uci set system.@system[0].zram_comp_algo='lzo-rle'

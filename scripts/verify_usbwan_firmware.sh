@@ -3,7 +3,7 @@
 #  - 18 USB networking / cellular / serial .ko modules & /etc/modules.d/* autoloads
 #  - NPU usb_wan_egress=direct baked into /etc/modules.d/30-zte-npu
 #  - Default LAN IP 192.168.10.1 & PON optical TX disabled by default
-#  - PON UI / FTTR / zmesh / usteer removed; Design + Argon + Prism + Tailscale + WG present
+#  - Trimmed packages absent; Design + Argon + Prism + Tailscale + AdGuardHome + zte-audit + ramfree present
 #  - BootWeb unified-UBI sysupgrade support & ROM_WORLD_WRITABLE=0
 #
 # Usage:
@@ -56,9 +56,12 @@ REQUIRED_PKGS=(
   usbutils
   luci-app-prism
   tailscale
-  kmod-wireguard
-  wireguard-tools
-  luci-proto-wireguard
+  adguardhome
+  luci-app-adguardhome
+  zte-audit
+  luci-app-zte-audit
+  luci-app-ramfree
+  luci-i18n-ramfree-zh-cn
   luci-app-zte-sqm
   luci-app-fwupdate
   luci-theme-design
@@ -81,7 +84,7 @@ done
 [ "$missing_pkgs" -eq 0 ] || { echo "[ERROR] $missing_pkgs required package(s) missing from manifest" >&2; exit 1; }
 echo "  [+] All ${#REQUIRED_PKGS[@]} required manifest packages present"
 
-echo "[*] Checking manifest to ensure trimmed PON/FTTR/zmesh/usteer packages are absent..."
+echo "[*] Checking manifest to ensure trimmed packages are absent..."
 FORBIDDEN_PKGS=(
   luci-app-zte-pon
   luci-i18n-zte-pon-zh-cn
@@ -96,6 +99,25 @@ FORBIDDEN_PKGS=(
   usteer
   luci-app-usteer
   luci-i18n-usteer-zh-cn
+  kmod-wireguard
+  wireguard-tools
+  luci-proto-wireguard
+  kmod-usb-printer
+  p910nd
+  luci-app-p910nd
+  kmod-usb-serial-ch341
+  kmod-usb-serial-cp210x
+  kmod-usb-serial-ftdi
+  luci-app-samba4
+  autosamba
+  luci-app-diskman
+  luci-app-zte-iptv
+  zte-iptv-msd
+  zte-iptv-omcproxy
+  luci-app-ddns
+  ddns-scripts
+  ddns-scripts-services
+  luci-app-upnp
   cpufreq
   luci-app-cpufreq
   luci-theme-winbox
@@ -190,10 +212,10 @@ REQUIRED_FILES=(
   usr/bin/lsusb
   sbin/uqmi
   sbin/umbim
+  etc/init.d/adguardhome
   lib/preinit/86_zte_wlan_caldata
   etc/modules.d/30-zte-npu
   etc/modules-boot.d/30-zte-npu
-  etc/uci-defaults/99-zz-zwrt-usb-wan-direct
 )
 missing_files=0
 for f in "${REQUIRED_FILES[@]}"; do
@@ -203,7 +225,11 @@ for f in "${REQUIRED_FILES[@]}"; do
   fi
 done
 [ "$missing_files" -eq 0 ] || { echo "[ERROR] $missing_files required file(s) missing from rootfs" >&2; exit 1; }
-echo "  [+] All ${#REQUIRED_FILES[@]} key USB / BootWeb / ZTE files present"
+if grep -q "squashfs-root/etc/uci-defaults/99-zz-zwrt-usb-wan-direct$" "$WORK/rootfs_list.txt"; then
+  echo "  [FAIL] Removed script still present in rootfs: /etc/uci-defaults/99-zz-zwrt-usb-wan-direct" >&2
+  exit 1
+fi
+echo "  [+] All ${#REQUIRED_FILES[@]} key USB / AdGuardHome / BootWeb / ZTE files present"
 
 echo "[*] Checking NPU USB WAN direct egress default in /etc/modules.d/30-zte-npu..."
 npu_modline="$(unsquashfs -cat "$ROOTFS" etc/modules.d/30-zte-npu | tr -d '\r')"
