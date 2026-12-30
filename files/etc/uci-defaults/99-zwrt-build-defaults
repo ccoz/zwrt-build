@@ -1,6 +1,7 @@
 #!/bin/sh
-# Custom defaults for ccoz/zwrt-build (ZTE ZXHN G7615AV5 master gateway)
-# Keeps standard ZWRT networking (192.168.1.1, IPv6, WOE hardware offload, PON/FTTR).
+# Custom defaults for ccoz/zwrt-build (USBWAN branch, ZTE ZXHN G7615AV5 pure router)
+# Default LAN IP (192.168.10.1) and PON TX off are baked into ROM at build time.
+# Keeps IPv6 and MT7916 WOE hardware offload enabled.
 grep -qs ' / overlay ' /proc/mounts || exit 0
 
 KEPT=
