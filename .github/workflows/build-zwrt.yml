@@ -177,12 +177,12 @@ jobs:
               pon_mk.write_text(s2, encoding="utf-8")
               print("  [+] Trimmed luci-app-zte-pon from", pon_mk)
 
-          # 2. Config.in: drop forced selects for luci-app-zte-pon and WireGuard
+          # 2. Config.in: drop forced selects for luci-app-zte-pon and userland WireGuard
+          #    (kmod-wireguard is kept because kmod-zte-fnoffload depends on it)
           cfg_in = Path("target/linux/zte/image/Config.in")
           c = cfg_in.read_text(encoding="utf-8")
           drop_selects = (
               "select PACKAGE_luci-app-zte-pon",
-              "select PACKAGE_kmod-wireguard",
               "select PACKAGE_wireguard-tools",
               "select PACKAGE_luci-proto-wireguard",
           )

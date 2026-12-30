@@ -99,7 +99,8 @@ FORBIDDEN_PKGS=(
   usteer
   luci-app-usteer
   luci-i18n-usteer-zh-cn
-  kmod-wireguard
+  # Note: kmod-wireguard is a mandatory kernel dependency of kmod-zte-fnoffload;
+  # userland WireGuard CLI & LuCI UI are trimmed below.
   wireguard-tools
   luci-proto-wireguard
   kmod-usb-printer
