@@ -1,0 +1,12 @@
+#!/bin/sh
+# Full edition = FTTR master: enable mini-OLT on the FTTR port once on first boot.
+# Turning it off later in LuCI survives sysupgrade.
+if [ -f /etc/config/zte_fttr ] && [ "$(uci -q get zte_fttr.global.edition_default)" != "1" ]; then
+	uci -q batch <<-'EOI'
+		set zte_fttr.global.enabled='1'
+		set zte_fttr.global.edition_default='1'
+		commit zte_fttr
+	EOI
+fi
+
+exit 0

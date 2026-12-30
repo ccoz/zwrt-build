@@ -1,0 +1,62 @@
+#!/bin/sh
+# First-boot system & firewall tuning for ZTE ZXHN G7615AV5 (ZX279133, Linux 7.3.x)
+#
+# Defaults only: applied once on a clean first boot; preserved user configs across
+# sysupgrade are left untouched.
+
+KEPT=
+if [ -f /sysupgrade.tgz ]; then
+	KEPT="$(tar -tzf /sysupgrade.tgz 2>/dev/null | sed -n 's#^\(\./\)*etc/config/##p')"
+elif [ -f /tmp/sysupgrade.tar ]; then
+	KEPT="$(tar -tf /tmp/sysupgrade.tar 2>/dev/null | sed -n 's#^\(\./\)*etc/config/##p')"
+fi
+
+DONE="$(uci -q get system.@system[0].zwrt_tuning_done)"
+SEEN="$DONE$(uci -q get system.@system[0].zram_comp_algo)"
+
+is_new() {
+	if [ -f /sysupgrade.tgz ] || [ -f /tmp/sysupgrade.tar ]; then
+		! echo "$KEPT" | grep -qx "$1"
+	else
+		[ -z "$SEEN" ]
+	fi
+}
+
+# 1. Transparent LAN UDP/123 NTP redirect to local ntpd
+if [ -z "$DONE" ] && is_new firewall && uci -q get firewall.@defaults[0] >/dev/null; then
+	uci set firewall.zwrt_ntp_hijack='redirect'
+	uci set firewall.zwrt_ntp_hijack.name='ZWRT-LAN-NTP-Redirect'
+	uci set firewall.zwrt_ntp_hijack.src='lan'
+	uci set firewall.zwrt_ntp_hijack.proto='udp'
+	uci set firewall.zwrt_ntp_hijack.src_dport='123'
+	uci set firewall.zwrt_ntp_hijack.dest_port='123'
+	uci set firewall.zwrt_ntp_hijack.target='DNAT'
+	uci set firewall.zwrt_ntp_hijack.family='any'
+	uci commit firewall
+fi
+
+# 2. Keep USB print server disabled by default (enable on demand in LuCI)
+if is_new p910nd && uci -q get p910nd.@p910nd[0] >/dev/null 2>&1; then
+	uci set p910nd.@p910nd[0].enabled='0'
+	uci commit p910nd
+fi
+
+# 3. Pin ZRAM lzo-rle & domestic NTP servers
+if [ -z "$DONE" ] && uci -q get system.@system[0] >/dev/null; then
+	if is_new system; then
+		uci set system.@system[0].zram_comp_algo='lzo-rle'
+		if uci -q get system.ntp >/dev/null; then
+			uci set system.ntp.enabled='1'
+			uci set system.ntp.enable_server='1'
+			uci -q delete system.ntp.server
+			uci add_list system.ntp.server='ntp.aliyun.com'
+			uci add_list system.ntp.server='ntp.tencent.com'
+			uci add_list system.ntp.server='ntp.ntsc.ac.cn'
+			uci add_list system.ntp.server='cn.ntp.org.cn'
+		fi
+	fi
+	uci set system.@system[0].zwrt_tuning_done='1'
+	uci commit system
+fi
+
+exit 0

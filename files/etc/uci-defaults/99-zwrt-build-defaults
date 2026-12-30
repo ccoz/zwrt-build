@@ -1,0 +1,48 @@
+#!/bin/sh
+# Custom defaults for ccoz/zwrt-build (ZTE ZXHN G7615AV5 master gateway)
+# Keeps standard ZWRT networking (192.168.1.1, IPv6, WOE hardware offload, PON/FTTR).
+grep -qs ' / overlay ' /proc/mounts || exit 0
+
+KEPT=
+if [ -f /sysupgrade.tgz ]; then
+	KEPT="$(tar -tzf /sysupgrade.tgz 2>/dev/null | sed -n 's#^\(\./\)*etc/config/##p')"
+elif [ -f /tmp/sysupgrade.tar ]; then
+	KEPT="$(tar -tf /tmp/sysupgrade.tar 2>/dev/null | sed -n 's#^\(\./\)*etc/config/##p')"
+fi
+
+is_new() {
+	if [ -f /sysupgrade.tgz ] || [ -f /tmp/sysupgrade.tar ]; then
+		! echo "$KEPT" | grep -qx "$1"
+	else
+		[ "$(uci -q get system.@system[0].zwrt_build_defaults_done)" != "1" ]
+	fi
+}
+
+# 1. Timezone on clean first boot
+if is_new system && uci -q get system.@system[0] >/dev/null 2>&1; then
+	uci set system.@system[0].zonename='Asia/Shanghai'
+	uci set system.@system[0].timezone='CST-8'
+	uci commit system
+fi
+
+# 2. Point luci-app-fwupdate to ccoz/zwrt-build
+if [ -f /etc/config/fwupdate ] && is_new fwupdate; then
+	uci set fwupdate.main.repo='ccoz/zwrt-build'
+	uci commit fwupdate
+fi
+
+# 3. Prism clean defaults (offline mihomo core, MetaCubeXD UI & lite geodata pre-bundled)
+if [ -f /etc/config/prism ] && is_new prism; then
+	uci set prism.config.enabled='0'
+	uci set prism.config.bypass_quic='1'
+	uci set prism.config.sub_auto_update='1'
+	uci set prism.config.geo_auto_update='0'
+	uci commit prism
+fi
+
+if uci -q get system.@system[0] >/dev/null 2>&1; then
+	uci set system.@system[0].zwrt_build_defaults_done='1'
+	uci commit system
+fi
+
+exit 0

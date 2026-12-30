@@ -1,0 +1,9 @@
+# Build artifacts & local temp files
+zwrt/
+toolkit/
+release/
+*.bin
+*.itb
+*.log
+.DS_Store
+Thumbs.db
