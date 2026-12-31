@@ -26,7 +26,7 @@ detect_usb_netdev() {
 		[ -e "$path/device" ] || continue
 		dev="${path##*/}"
 		case "$dev" in
-			lo|eth0|lan*|pon|fttr*|mini-olt|br-*|phy*|wlan*|wwan*|tailscale*)
+			lo|eth0|lan*|pon|fttr*|mini-olt|br-*|phy*|wlan*|wwan*)
 				continue
 				;;
 		esac
@@ -105,12 +105,20 @@ if [ -f /etc/config/network ] && is_new network; then
 	uci commit network
 fi
 
-# 3. DHCP & DNS tuning (pure IPv4 + Prism Fake-IP / AdGuardHome friendly)
+# 3. DHCP & DNS tuning:
+#    - dnsmasq stays on standard :53 (DHCP + native Option 3/6 + .lan + dns_redirect at prio -95)
+#    - forwards external DNS upstream to SmartDNS (127.0.0.1#6053) with cachesize=0 (no double cache)
 if [ -f /etc/config/dhcp ] && is_new dhcp; then
 	if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+		uci -q delete dhcp.@dnsmasq[0].port
+		uci set dhcp.@dnsmasq[0].dns_redirect='1'
+		uci set dhcp.@dnsmasq[0].noresolv='1'
+		uci -q delete dhcp.@dnsmasq[0].server
+		uci add_list dhcp.@dnsmasq[0].server='127.0.0.1#6053'
+		uci set dhcp.@dnsmasq[0].cachesize='0'
 		uci set dhcp.@dnsmasq[0].filter_aaaa='1'
 		uci set dhcp.@dnsmasq[0].rebind_protection='0'
-		uci set dhcp.@dnsmasq[0].allservers='1'
+		uci set dhcp.@dnsmasq[0].domainneeded='0'
 		uci -q delete dhcp.@dnsmasq[0].min_cache_ttl
 		uci -q delete dhcp.@dnsmasq[0].use_stale_cache
 	fi
@@ -135,7 +143,9 @@ if [ -f /etc/config/dhcp ] && is_new dhcp; then
 	uci commit dhcp
 fi
 
-# 4. Firewall WAN zone covers wan + usbwan (drops unused wan6)
+# 4. Firewall: WAN zone covers wan + usbwan (drops unused wan6)
+#    Note: dnsmasq dns_redirect (priority -95) and Prism dns_hijack (priority -100)
+#    coordinate cleanly without an extra fw4 dstnat redirect on port 53.
 if [ -f /etc/config/firewall ] && is_new firewall; then
 	uci -q show firewall | while IFS= read -r line; do
 		case "$line" in
@@ -151,6 +161,7 @@ if [ -f /etc/config/firewall ] && is_new firewall; then
 				;;
 		esac
 	done
+
 	uci commit firewall
 fi
 
@@ -160,12 +171,137 @@ if [ -f /etc/config/fwupdate ] && is_new fwupdate; then
 	uci commit fwupdate
 fi
 
-# 6. Prism clean defaults (offline mihomo core, MetaCubeXD UI & lite geodata pre-bundled)
+# 6. SmartDNS out-of-the-box defaults (:6053, pure IPv4, first-ping speed check,
+#    prefetch + serve-expired optimistic cache, 8192 RAM entries, AliDNS & DNSPod UDP/DoH/DoT)
+if [ -f /etc/config/smartdns ] && is_new smartdns; then
+	if ! uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
+		uci add smartdns smartdns >/dev/null
+	fi
+	uci set smartdns.@smartdns[0].enabled='1'
+	uci set smartdns.@smartdns[0].server_name='ZWRT-SmartDNS'
+	uci set smartdns.@smartdns[0].port='6053'
+	uci set smartdns.@smartdns[0].auto_set_dnsmasq='1'
+	uci set smartdns.@smartdns[0].tcp_server='1'
+	uci set smartdns.@smartdns[0].ipv6_server='0'
+	uci set smartdns.@smartdns[0].dualstack_ip_selection='0'
+	uci set smartdns.@smartdns[0].force_aaaa_soa='1'
+	uci set smartdns.@smartdns[0].force_https_soa='1'
+	uci set smartdns.@smartdns[0].prefetch_domain='1'
+	uci set smartdns.@smartdns[0].serve_expired='1'
+	uci set smartdns.@smartdns[0].cache_size='8192'
+	uci set smartdns.@smartdns[0].cache_persist='0'
+	uci set smartdns.@smartdns[0].rr_ttl_min='60'
+	uci set smartdns.@smartdns[0].rr_ttl_max='86400'
+	uci set smartdns.@smartdns[0].speed_check_mode='ping,tcp:80,tcp:443'
+	uci set smartdns.@smartdns[0].response_mode='first-ping'
+	uci set smartdns.@smartdns[0].resolve_local_hostnames='1'
+	uci set smartdns.@smartdns[0].local_domain='lan'
+
+	# Domestic upstream resolvers (UDP + DoH + DoT for speed + anti-hijack redundancy)
+	uci set smartdns.alidns_udp='server'
+	uci set smartdns.alidns_udp.enabled='1'
+	uci set smartdns.alidns_udp.name='AliDNS-UDP'
+	uci set smartdns.alidns_udp.ip='223.5.5.5'
+	uci set smartdns.alidns_udp.type='udp'
+
+	uci set smartdns.dnspod_udp='server'
+	uci set smartdns.dnspod_udp.enabled='1'
+	uci set smartdns.dnspod_udp.name='DNSPod-UDP'
+	uci set smartdns.dnspod_udp.ip='119.29.29.29'
+	uci set smartdns.dnspod_udp.type='udp'
+
+	uci set smartdns.alidns_doh='server'
+	uci set smartdns.alidns_doh.enabled='1'
+	uci set smartdns.alidns_doh.name='AliDNS-DoH'
+	uci set smartdns.alidns_doh.ip='https://223.5.5.5/dns-query'
+	uci set smartdns.alidns_doh.type='https'
+
+	uci set smartdns.dnspod_doh='server'
+	uci set smartdns.dnspod_doh.enabled='1'
+	uci set smartdns.dnspod_doh.name='DNSPod-DoH'
+	uci set smartdns.dnspod_doh.ip='https://1.12.12.12/dns-query'
+	uci set smartdns.dnspod_doh.type='https'
+
+	uci set smartdns.alidns_dot='server'
+	uci set smartdns.alidns_dot.enabled='1'
+	uci set smartdns.alidns_dot.name='AliDNS-DoT'
+	uci set smartdns.alidns_dot.ip='223.5.5.5'
+	uci set smartdns.alidns_dot.port='853'
+	uci set smartdns.alidns_dot.tls_host_verify='dns.alidns.com'
+	uci set smartdns.alidns_dot.type='tls'
+
+	uci set smartdns.dnspod_dot='server'
+	uci set smartdns.dnspod_dot.enabled='1'
+	uci set smartdns.dnspod_dot.name='DNSPod-DoT'
+	uci set smartdns.dnspod_dot.ip='1.12.12.12'
+	uci set smartdns.dnspod_dot.port='853'
+	uci set smartdns.dnspod_dot.tls_host_verify='dot.pub'
+	uci set smartdns.dnspod_dot.type='tls'
+
+	uci commit smartdns
+	[ -x /etc/init.d/smartdns ] && /etc/init.d/smartdns enable >/dev/null 2>&1 || true
+fi
+
+# 7. Prism defaults (auto-override + NPU offload + sanitized custom.yaml template;
+#    when enabled, Prism hijacks LAN :53 -> :1053, delegates domestic DNS to SmartDNS :6053
+#    and .lan to dnsmasq :53 automatically)
 if [ -f /etc/config/prism ] && is_new prism; then
 	uci set prism.config.enabled='0'
+	uci set prism.config.core_type='mihomo'
+	uci set prism.config.mode='rule'
+	uci set prism.config.log_level='warning'
+	uci set prism.config.ipv6='0'
+	uci set prism.config.dns_ipv6='0'
+	uci set prism.config.dataplane_mode='tun'
+	uci set prism.config.npu_offload='1'
+	uci set prism.config.ppu_dport='1'
+	uci set prism.config.dl_direct='1'
+	uci set prism.config.sqm_tunnel_qos='1'
+	uci set prism.config.ktls_tx='1'
+	uci set prism.config.ctrl_port='9090'
+	uci set prism.config.ctrl_secret='mihomo'
+	uci set prism.config.mixed_port='7890'
+	uci set prism.config.tun_device='prism0'
+	uci set prism.config.tun_stack='system'
+	uci set prism.config.tun_mtu='1500'
+	uci set prism.config.routing_mark='1639'
+	uci set prism.config.active_profile='/etc/prism/profiles/custom.yaml'
+	uci set prism.config.geoip_url='https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb'
+	uci set prism.config.geosite_url='https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat'
+	uci set prism.config.override_enable='1'
+	uci set prism.config.bypass_cn='1'
 	uci set prism.config.bypass_quic='1'
-	uci set prism.config.sub_auto_update='1'
+	uci set prism.config.sniffer_enable='1'
+	uci set prism.config.dport_mode='all'
+	uci set prism.config.dns_hijack='1'
+	uci set prism.config.local_dns_hijack='0'
+	uci set prism.config.dns_port='1053'
+	uci set prism.config.fakeip_v4='198.18.0.0/16'
+	uci set prism.config.sub_auto_update='0'
 	uci set prism.config.geo_auto_update='0'
+
+	uci -q delete prism.config.cn_dns
+	uci add_list prism.config.cn_dns='127.0.0.1:6053'
+	uci add_list prism.config.cn_dns='223.5.5.5'
+
+	uci -q delete prism.config.proxy_dns
+	uci add_list prism.config.proxy_dns='https://1.1.1.1/dns-query#节点选择&disable-qtype-65=true'
+	uci add_list prism.config.proxy_dns='https://8.8.8.8/dns-query#节点选择&disable-qtype-65=true'
+	uci add_list prism.config.proxy_dns='tls://1.1.1.1:853#节点选择'
+	uci add_list prism.config.proxy_dns='tls://8.8.8.8:853#节点选择'
+
+	uci -q delete prism.config.fakeip_filter
+	for item in \
+		'+.lan' '+.local' '+.home.arpa' \
+		'+.msftconnecttest.com' '+.msftncsi.com' '+.connectivitycheck.gstatic.com' '+.captive.apple.com' \
+		'+.ntp.org' 'ntp.*.com' 'time.*.com' 'time.*.gov' 'time.*.apple.com' \
+		'+.stun.l.google.com' 'stun.*.*' 'stun.*.*.*' \
+		'rule-set:fakeipfilter_cn' 'rule-set:fakeipfilter_!cn' \
+		'rule-set:private_domain' 'rule-set:cn_domain' \
+		'rule-set:microsoftcn_domain' 'rule-set:applecn_domain' 'rule-set:steamcn_domain'; do
+		uci add_list prism.config.fakeip_filter="$item"
+	done
+
 	uci commit prism
 fi
 

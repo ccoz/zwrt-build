@@ -1,0 +1,190 @@
+rule-anchor:
+  P:
+    &P {
+      type: http,
+      interval: 86400,
+      health-check:
+        {
+          enable: true,
+          url: "https://www.gstatic.com/generate_204",
+          interval: 300,
+        },
+      exclude-filter: "官网|剩余|流量|套餐|订阅|直连|到期时间|Expire Date|Traffic|ExpireDate",
+      proxy: DIRECT,
+    }
+  # 节点筛选
+  Filter: &Filter "(?i)^((?!gcp).)*$"
+  Landing: &Landing "自建|落地"
+  # 策略组
+  S1: &S1 { type: select, proxies: [落地节点, 自动选择, 手动选择] }
+  SD: &SD { type: select, include-all: true }
+  URL:
+    &URL {
+      type: url-test,
+      include-all: true,
+      tolerance: 50,
+      interval: 180,
+      lazy: true,
+      timeout: 2500,
+      max-failed-times: 2,
+      disable-udp: false,
+      hidden: false,
+      url: "https://www.gstatic.com/generate_204",
+    }
+  # 规则集
+  ip: &ip { type: http, interval: 86400, behavior: ipcidr, format: mrs }
+  domain: &domain { type: http, interval: 86400, behavior: domain, format: mrs }
+  domain_text:
+    &domain_text { type: http, interval: 86400, behavior: domain, format: text }
+
+authentication:
+  - "mihomo:passwd"
+skip-auth-prefixes:
+  - 127.0.0.0/8
+  - 192.168.0.0/16
+keep-alive-idle: 600
+keep-alive-interval: 15
+
+ntp:
+  enable: false
+  write-to-system: false
+
+# 在下方 proxy-providers 中填入你的订阅地址并取消注释，随后在 Prism 页面启用服务即可：
+# proxy-providers:
+#   Sub1:
+#     {
+#       <<: *P,
+#       url: "https://your-subscription-url",
+#     }
+
+proxies: []
+
+proxy-groups:
+  - {
+      name: 节点选择,
+      type: select,
+      proxies: [自动选择, 落地节点, 手动选择, DIRECT],
+      icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Rocket.png",
+    }
+  - {
+      name: 手动选择,
+      <<: *SD,
+      proxies: [DIRECT],
+      filter: *Filter,
+      icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Bypass.png",
+    }
+  - {
+      name: 落地节点,
+      <<: *SD,
+      proxies: [DIRECT],
+      filter: *Landing,
+      icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Static.png",
+    }
+  - {
+      name: 自动选择,
+      <<: *URL,
+      proxies: [DIRECT],
+      filter: *Filter,
+      icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Auto.png",
+    }
+  - {
+      name: AI 服务,
+      <<: *S1,
+      icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/ChatGPT.png",
+    }
+  - {
+      name: 谷歌服务,
+      <<: *S1,
+      icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Google_Search.png",
+    }
+
+rules:
+  - DST-PORT,853,REJECT
+  - AND,((RULE-SET,cn!_domain),(DST-PORT,443),(NETWORK,UDP)),REJECT
+  - RULE-SET,private_ip,DIRECT,no-resolve
+  - RULE-SET,private_domain,DIRECT
+  - RULE-SET,ai_domain,AI 服务
+  - RULE-SET,youtube_domain,谷歌服务
+  - DOMAIN-SUFFIX,googleapis.cn,谷歌服务
+  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com,谷歌服务
+  - RULE-SET,google_domain,谷歌服务
+  - RULE-SET,microsoftcn_domain,DIRECT
+  - RULE-SET,applecn_domain,DIRECT
+  - RULE-SET,steamcn_domain,DIRECT
+  - RULE-SET,cn!_domain,节点选择
+  - RULE-SET,cn_domain,DIRECT
+  - RULE-SET,google_ip,谷歌服务,no-resolve
+  - RULE-SET,cn_ip,DIRECT,no-resolve
+  - MATCH,节点选择
+
+rule-providers:
+  fakeipfilter_cn:
+    {
+      <<: *domain_text,
+      url: "https://cdn.jsdelivr.net/gh/qichiyuhub/rule@main/rules/fakeipfilter-cn.list",
+    }
+  fakeipfilter_!cn:
+    {
+      <<: *domain_text,
+      url: "https://cdn.jsdelivr.net/gh/qichiyuhub/rule@main/rules/fakeipfilter-!cn.list",
+    }
+  private_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/private.mrs",
+    }
+  ai_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ai-!cn.mrs",
+    }
+  youtube_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/youtube.mrs",
+    }
+  google_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/google.mrs",
+    }
+  microsoftcn_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/microsoft@cn.mrs",
+    }
+  applecn_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/apple@cn.mrs",
+    }
+  steamcn_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/steam@cn.mrs",
+    }
+  cn!_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.mrs",
+    }
+  cn_domain:
+    {
+      <<: *domain,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs",
+    }
+  google_ip:
+    {
+      <<: *ip,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/google.mrs",
+    }
+  cn_ip:
+    {
+      <<: *ip,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.mrs",
+    }
+  private_ip:
+    {
+      <<: *ip,
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/private.mrs",
+    }

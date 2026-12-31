@@ -1,6 +1,14 @@
 name: Build ZWRT USBWAN Firmware (G7615AV5)
 
 on:
+  push:
+    branches:
+      - USBWAN
+    paths:
+      - "configs/**"
+      - "files/**"
+      - "scripts/**"
+      - ".github/workflows/build-zwrt.yml"
   workflow_dispatch:
     inputs:
       zwrt_mod_ref:
@@ -105,30 +113,30 @@ jobs:
           echo "Checked out vhu231/ZWRT-Mod@${SHA}: ${MSG}"
 
       - name: Restore dl/ source downloads
-        if: ${{ inputs.enable_ccache }}
+        if: ${{ github.event_name == 'push' || inputs.enable_ccache }}
         id: cache-dl
         uses: actions/cache/restore@v4
         with:
           path: zwrt/dl
-          key: zwrt-dl-g7615av5-usbwan-${{ hashFiles('zwrt/feeds.conf.default', inputs.config_file) }}
+          key: zwrt-dl-g7615av5-usbwan-${{ hashFiles('zwrt/feeds.conf.default', inputs.config_file || 'configs/g7615av5-usbwan.config') }}
           restore-keys: |
             zwrt-dl-g7615av5-usbwan-
             zwrt-dl-g7615av5-
 
       - name: Restore ccache compiler cache
-        if: ${{ inputs.enable_ccache }}
+        if: ${{ github.event_name == 'push' || inputs.enable_ccache }}
         id: cache-ccache
         uses: actions/cache/restore@v4
         with:
           path: zwrt/.ccache
-          key: zwrt-ccache-g7615av5-usbwan-${{ env.UPSTREAM_SHA }}-${{ hashFiles(inputs.config_file) }}
+          key: zwrt-ccache-g7615av5-usbwan-${{ env.UPSTREAM_SHA }}-${{ hashFiles(inputs.config_file || 'configs/g7615av5-usbwan.config') }}
           restore-keys: |
             zwrt-ccache-g7615av5-usbwan-${{ env.UPSTREAM_SHA }}-
             zwrt-ccache-g7615av5-usbwan-
             zwrt-ccache-g7615av5-
 
       - name: Restore host tools & cross-toolchain
-        if: ${{ inputs.enable_ccache }}
+        if: ${{ github.event_name == 'push' || inputs.enable_ccache }}
         id: cache-toolchain
         uses: actions/cache/restore@v4
         with:
@@ -139,7 +147,7 @@ jobs:
           key: zwrt-toolchain-g7615av5-${{ hashFiles('zwrt/tools/**', 'zwrt/toolchain/**', 'zwrt/include/toolchain-build.mk') }}
 
       - name: Configure ccache & refresh toolchain stamps
-        if: ${{ inputs.enable_ccache }}
+        if: ${{ github.event_name == 'push' || inputs.enable_ccache }}
         run: |
           mkdir -p zwrt/.ccache
           CCACHE_DIR="$PWD/zwrt/.ccache" ccache -M 4G
@@ -275,8 +283,8 @@ jobs:
       - name: Apply .config & rootfs overlay
         env:
           CONFIG_FILE: ${{ inputs.config_file || 'configs/g7615av5-usbwan.config' }}
-          BUILD_INITRAMFS: ${{ inputs.build_initramfs }}
-          ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+          BUILD_INITRAMFS: ${{ github.event_name != 'push' && inputs.build_initramfs }}
+          ENABLE_CCACHE: ${{ github.event_name == 'push' || inputs.enable_ccache }}
         run: |
           test -f "${CONFIG_FILE}"
           cp "${CONFIG_FILE}" zwrt/.config
@@ -308,7 +316,7 @@ jobs:
           make defconfig
 
       - name: Bundle offline Prism core, MetaCubeXD UI & lite geodata
-        if: ${{ inputs.bundle_prism }}
+        if: ${{ github.event_name == 'push' || inputs.bundle_prism }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -352,26 +360,26 @@ jobs:
           (set +o pipefail; yes "" | make target/linux/compile -j"$(nproc)") || make target/linux/compile -j"$(nproc)" < /dev/null
           make -j"$(nproc)" < /dev/null || make -j1 V=s < /dev/null
 
-          if [ "${{ inputs.enable_ccache }}" = "true" ]; then
+          if [ "${{ github.event_name == 'push' || inputs.enable_ccache }}" = "true" ]; then
             CCACHE_DIR="$PWD/.ccache" ccache -s || true
           fi
 
       - name: Save dl/ source downloads
-        if: ${{ always() && inputs.enable_ccache && steps.cache-dl.outputs.cache-hit != 'true' }}
+        if: ${{ always() && (github.event_name == 'push' || inputs.enable_ccache) && steps.cache-dl.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: zwrt/dl
           key: ${{ steps.cache-dl.outputs.cache-primary-key }}
 
       - name: Save ccache compiler cache
-        if: ${{ always() && inputs.enable_ccache && steps.cache-ccache.outputs.cache-hit != 'true' }}
+        if: ${{ always() && (github.event_name == 'push' || inputs.enable_ccache) && steps.cache-ccache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: zwrt/.ccache
           key: ${{ steps.cache-ccache.outputs.cache-primary-key }}
 
       - name: Save host tools & cross-toolchain
-        if: ${{ always() && inputs.enable_ccache && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        if: ${{ always() && (github.event_name == 'push' || inputs.enable_ccache) && steps.cache-toolchain.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
@@ -427,14 +435,14 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: ${{ inputs.publish_release }}
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.zwrt.outputs.tag }}
           FW_REV: ${{ steps.pkg.outputs.fw_rev }}
           CONFIG_FILE: ${{ inputs.config_file || 'configs/g7615av5-usbwan.config' }}
-          BUNDLE_PRISM: ${{ inputs.bundle_prism }}
+          BUNDLE_PRISM: ${{ github.event_name == 'push' || inputs.bundle_prism }}
         run: |
           NOTES=$(cat <<EOF
           ## ZWRT-Mod USBWAN Firmware for ZTE ZXHN G7615AV5 (\`${TAG}\`)
@@ -446,13 +454,13 @@ jobs:
           - **默认管理地址与标识**：\`http://192.168.10.1\`（避开随身 Wi-Fi 与上级光猫常见 \`192.168.1.1\` 网段，用户 \`root\`，默认无密码；主机名 \`ZWRT\`，备注 \`ZWRT by YANG\`）
           - **开箱即用网络与自适应 USB WAN 默认配置**（首启自动下发，不覆盖保留配置升级）：
             - **接口与路由**：\`br-lan\` 桥接 \`lan2\`–\`lan4\`（移除无用 \`fttr0\`）；预建主出口 \`usbwan\`（DHCP、跃点 \`10\`）与备用 2.5G 有线出口 \`wan\`（\`lan1\`、DHCP、跃点 \`20\`），插上随身 Wi-Fi 或 2.5G 有线宽带即插即用；内置 \`hotplug.d/net/95-zwrt-usbwan-autobind\` 热插拔自适应绑定 \`eth1\`/\`usb0\` 等 USB 网卡并自动同步 NPU WAN 硬件加速
-            - **纯 IPv4 与 DNS 优化**：关闭 LAN 侧无公网出口的 ULA/RA/DHCPv6 广播，开启 \`dnsmasq\` \`filter_aaaa=1\`、\`allservers=1\`，上游默认使用 \`223.5.5.5\` + \`119.29.29.29\`（\`peerdns=0\`），关闭 \`rebind_protection\` 并移除强制 \`min_cache_ttl\`/\`use_stale_cache\`，无缝兼容后续启用 Prism (Mihomo Fake-IP) 与 AdGuardHome
+            - **纯 IPv4 与 SmartDNS / Prism 轻量协同加速**：关闭 LAN 侧 ULA/RA/DHCPv6 广播；**SmartDNS**（\`:6053\`，纯 C 约 5 MB 内存占用）首启自动开启，内置阿里/腾讯 6 路国内 UDP/DoH/DoT 上游，开启 \`first-ping\` 测速选优、\`prefetch-domain\` 预获取、\`serve-expired\` 乐观缓存与 8192 条纯内存缓存（零闪存磨损），屏蔽 AAAA/HTTPS(65)；\`dnsmasq\` 运行于标准 \`:53\` 负责局域网 DHCP、\`.lan\` 解析并将外网查询转发至 SmartDNS；**Prism** 已预配自动覆写、NPU 硬件加速、\`dns_hijack=1\`（启用后自动无缝接管 \`:53\`，国内直连委派 SmartDNS \`:6053\`、\`.lan\` 交回 \`dnsmasq\`、海外走 Fake-IP + 加密代理 DoH/DoT）与脱敏模板 \`/etc/prism/profiles/custom.yaml\`
           - **默认稳态 Wi-Fi 6 配置**：首启自动下发（不覆盖用户后续修改）——纯 \`WPA2-PSK\`（\`psk2\`）、\`country=CN\`、\`cell_density=0\`、5G \`HE80\` 信道 36（\`ZWRT-5G\`，默认开启）/ 2.4G \`HE20\` 信道 6（\`ZWRT-2.4G\`，默认关闭），默认密码 \`12345678\`（首次登录建议修改密码）
           - **USB 网卡与 NPU 优化**：
             - 内置全部 **18 个 USB 网卡 / 随身 Wi-Fi / 串口驱动**（\`rndis_host\`、\`cdc_ether\`、\`cdc_ncm\`、\`huawei_cdc_ncm\`、\`cdc_mbim\`、\`qmi_wwan\`、\`cdc_eem\`、\`cdc_subset\`、\`r8152\` + 固件、\`asix\`、\`ax88179_178a\`、\`aqc111\`、\`ipheth\` + \`usbmuxd\`、\`usb-modeswitch\`、\`uqmi\`/\`umbim\`/\`comgt-ncm\` + LuCI 协议页、\`usbutils\`）
             - ROM 编译期原生写入 \`/etc/modules.d/30-zte-npu\` = \`npu vlan_offload=1 usb_wan_egress=direct\`，彻底解决 Wi-Fi WOE → NPU 硬件流卸载 → USB WAN 触发 \`qmg enq_drop\` 断流问题（保持 \`flow_offloading_hw=1\` 与 Wi-Fi WOE 全开）
-          - **纯路由精简**：默认关闭光口 PON 激光（保留 \`zte-pon-tools\` 原厂 MAC），精简 \`luci-app-zte-pon\`、FTTR、\`zmesh\`、\`usteer\`、WireGuard、Samba4、Diskman、IPTV、DDNS、UPnP、USB 打印 \`p910nd\` 与通用 USB 串口驱动
-          - **软件与离线包**：保留 \`Design\` + \`Argon\` 主题、离线 Prism 三件套（\`${BUNDLE_PRISM}\`）、\`AdGuardHome\`、\`Tailscale\`、\`SQM\`、\`zte-audit\`（NPU 行为审计）、\`ramfree\`（一键释放内存）、\`WOL\`、\`TTYD\`、\`fwupdate\`，并自动通过 \`scripts/verify_usbwan_firmware.sh\` 全量镜像校验
+          - **纯路由极致精简**：默认关闭光口 PON 激光（保留 \`zte-pon-tools\` 原厂 MAC），精简 \`AdGuardHome\`、\`Tailscale\`、\`luci-app-zte-pon\`、FTTR、\`zmesh\`、\`usteer\`、WireGuard、Samba4、Diskman、IPTV、DDNS、UPnP、USB 打印 \`p910nd\` 与通用 USB 串口驱动，为 415 MB 内存设备释放约 110 MB+ 内存空间
+          - **软件与离线包**：保留 \`Design\` + \`Argon\` 主题、离线 Prism 三件套（\`${BUNDLE_PRISM}\`）、**\`SmartDNS\`**（含 LuCI 中文界面）、\`SQM\`、\`zte-audit\`（NPU 行为审计）、\`ramfree\`（一键释放内存）、\`WOL\`、\`TTYD\`、\`fwupdate\`，并自动通过 \`scripts/verify_usbwan_firmware.sh\` 全量镜像校验
 
           > 从 \`main\` 分支或其他固件切换至 \`USBWAN\` 分支时，建议在 LuCI 升级页**取消勾选「保留配置」**（或 SSH 执行 \`sysupgrade -n\`）；刷完后请访问 **\`http://192.168.10.1\`**。
           EOF
@@ -460,6 +468,7 @@ jobs:
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" release/* --clobber
+            gh release edit "${TAG}" --notes "${NOTES}"
           else
             gh release create "${TAG}" release/* \
               --title "ZWRT-Mod G7615AV5 USBWAN ${TAG} (${FW_REV})" \

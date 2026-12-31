@@ -3,7 +3,7 @@
 #  - 18 USB networking / cellular / serial .ko modules & /etc/modules.d/* autoloads
 #  - NPU usb_wan_egress=direct baked into /etc/modules.d/30-zte-npu
 #  - Default LAN IP 192.168.10.1 & PON optical TX disabled by default
-#  - Trimmed packages absent; Design + Argon + Prism + Tailscale + AdGuardHome + zte-audit + ramfree present
+#  - Trimmed packages absent; Design + Argon + Prism + SmartDNS + zte-audit + ramfree present
 #  - BootWeb unified-UBI sysupgrade support & ROM_WORLD_WRITABLE=0
 #
 # Usage:
@@ -55,9 +55,9 @@ REQUIRED_PKGS=(
   luci-proto-ncm
   usbutils
   luci-app-prism
-  tailscale
-  adguardhome
-  luci-app-adguardhome
+  smartdns
+  luci-app-smartdns
+  luci-i18n-smartdns-zh-cn
   zte-audit
   luci-app-zte-audit
   luci-app-ramfree
@@ -86,6 +86,11 @@ echo "  [+] All ${#REQUIRED_PKGS[@]} required manifest packages present"
 
 echo "[*] Checking manifest to ensure trimmed packages are absent..."
 FORBIDDEN_PKGS=(
+  tailscale
+  tailscaled
+  adguardhome
+  luci-app-adguardhome
+  smartdns-ui
   luci-app-zte-pon
   luci-i18n-zte-pon-zh-cn
   zte-fttrd
@@ -213,7 +218,10 @@ REQUIRED_FILES=(
   usr/bin/lsusb
   sbin/uqmi
   sbin/umbim
-  etc/init.d/adguardhome
+  usr/sbin/smartdns
+  etc/init.d/smartdns
+  etc/smartdns/custom.conf
+  etc/prism/profiles/custom.yaml
   etc/hotplug.d/ieee80211/95-zwrt-wifi-init
   etc/hotplug.d/net/95-zwrt-usbwan-autobind
   etc/uci-defaults/99-zwrt-build-defaults
@@ -233,7 +241,11 @@ if grep -q "squashfs-root/etc/uci-defaults/99-zz-zwrt-usb-wan-direct$" "$WORK/ro
   echo "  [FAIL] Removed script still present in rootfs: /etc/uci-defaults/99-zz-zwrt-usb-wan-direct" >&2
   exit 1
 fi
-echo "  [+] All ${#REQUIRED_FILES[@]} key USB / AdGuardHome / BootWeb / ZTE files present"
+if grep -q "squashfs-root/etc/adguardhome/adguardhome\.yaml$" "$WORK/rootfs_list.txt"; then
+  echo "  [FAIL] Removed AdGuardHome config still present in rootfs: /etc/adguardhome/adguardhome.yaml" >&2
+  exit 1
+fi
+echo "  [+] All ${#REQUIRED_FILES[@]} key USB / SmartDNS / BootWeb / ZTE files present"
 
 echo "[*] Checking NPU USB WAN direct egress default in /etc/modules.d/30-zte-npu..."
 npu_modline="$(unsquashfs -cat "$ROOTFS" etc/modules.d/30-zte-npu | tr -d '\r')"
@@ -251,9 +263,27 @@ unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "des
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "network\.usbwan\.autobind='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing adaptive usbwan default" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "network\.wan\.device='lan1'" || { echo "[ERROR] 99-zwrt-build-defaults missing backup wired wan (lan1)" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "filter_aaaa='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing pure-IPv4 DNS tuning" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "server='127\.0\.0\.1#6053'" || { echo "[ERROR] 99-zwrt-build-defaults missing dnsmasq -> SmartDNS forwarding" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "cachesize='0'" || { echo "[ERROR] 99-zwrt-build-defaults missing dnsmasq cachesize=0" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "smartdns\.@smartdns\[0\]\.enabled='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing SmartDNS default enable" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "smartdns\.@smartdns\[0\]\.port='6053'" || { echo "[ERROR] 99-zwrt-build-defaults missing SmartDNS port=6053" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "prefetch_domain='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing SmartDNS prefetch_domain=1" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "serve_expired='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing SmartDNS serve_expired=1" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "force_aaaa_soa='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing SmartDNS force_aaaa_soa=1" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "prism\.config\.override_enable='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism override_enable=1" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "prism\.config\.dns_hijack='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism dns_hijack=1" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "cn_dns='127\.0\.0\.1:6053'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism cn_dns=127.0.0.1:6053" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "active_profile='/etc/prism/profiles/custom\.yaml'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism custom.yaml profile" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/smartdns/custom.conf | grep -q '^serve-expired-ttl 86400' || { echo "[ERROR] smartdns custom.conf missing serve-expired-ttl" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/smartdns/custom.conf | grep -q '^cache-checkpoint-time 0' || { echo "[ERROR] smartdns custom.conf missing cache-checkpoint-time 0" >&2; exit 1; }
+unsquashfs -cat "$ROOTFS" etc/prism/profiles/custom.yaml | grep -q '^rule-providers:' || { echo "[ERROR] prism custom.yaml missing rule-providers" >&2; exit 1; }
+if unsquashfs -cat "$ROOTFS" etc/prism/profiles/custom.yaml | grep -q '^proxy-providers:'; then
+  echo "[ERROR] Uncommented proxy-providers subscription found in /etc/prism/profiles/custom.yaml" >&2
+  exit 1
+fi
 unsquashfs -cat "$ROOTFS" etc/hotplug.d/net/95-zwrt-usbwan-autobind | grep -q 'network\.usbwan\.device=' || { echo "[ERROR] 95-zwrt-usbwan-autobind missing usbwan auto-bind logic" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/hotplug.d/ieee80211/95-zwrt-wifi-init | grep -q "ssid=ZWRT-5G" || { echo "[ERROR] 95-zwrt-wifi-init missing ZWRT-5G default" >&2; exit 1; }
-echo "  [+] Default LAN IP=192.168.10.1, adaptive USBWAN+WAN(lan1), pure-IPv4 DNS, PON TX=off, hostname=ZWRT & Wi-Fi 6 defaults verified"
+echo "  [+] Default LAN IP=192.168.10.1, adaptive USBWAN+WAN(lan1), SmartDNS+Prism preconfig, PON TX=off, hostname=ZWRT & Wi-Fi 6 defaults verified"
 
 echo "[*] Checking BootWeb unified-UBI sysupgrade support in /lib/upgrade/platform.sh..."
 bootweb_hits="$(unsquashfs -cat "$ROOTFS" lib/upgrade/platform.sh | grep -c 'zte_find_ubi_vol "$(zte_find_ubi "$ubi")" kernel' || true)"
