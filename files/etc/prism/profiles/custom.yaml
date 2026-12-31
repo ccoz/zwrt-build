@@ -49,7 +49,10 @@ ntp:
   enable: false
   write-to-system: false
 
-# 在下方 proxy-providers 中填入你的订阅地址并取消注释，随后在 Prism 页面启用服务即可：
+# 使用说明：
+#   1. 在下方取消 proxy-providers 的注释，并将 url 替换为你的 Clash/Mihomo 订阅地址；
+#   2. 回到 LuCI「服务 -> Prism -> 服务」，勾选「启用服务」保存并应用即可。
+#   （未填订阅前，Mihomo Meta 会通过 COMPATIBLE 自动兼容空白策略组，填入订阅后自动选中真实节点，不会误走 DIRECT。）
 # proxy-providers:
 #   Sub1:
 #     {
@@ -63,27 +66,24 @@ proxy-groups:
   - {
       name: 节点选择,
       type: select,
-      proxies: [自动选择, 落地节点, 手动选择, DIRECT],
+      proxies: [自动选择, 落地节点, 手动选择],
       icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Rocket.png",
     }
   - {
       name: 手动选择,
       <<: *SD,
-      proxies: [DIRECT],
       filter: *Filter,
       icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Bypass.png",
     }
   - {
       name: 落地节点,
       <<: *SD,
-      proxies: [DIRECT],
       filter: *Landing,
       icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Static.png",
     }
   - {
       name: 自动选择,
       <<: *URL,
-      proxies: [DIRECT],
       filter: *Filter,
       icon: "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Auto.png",
     }

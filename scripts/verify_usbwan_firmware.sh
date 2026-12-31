@@ -273,12 +273,20 @@ unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "for
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "prism\.config\.override_enable='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism override_enable=1" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "prism\.config\.dns_hijack='1'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism dns_hijack=1" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "cn_dns='127\.0\.0\.1:6053'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism cn_dns=127.0.0.1:6053" >&2; exit 1; }
+if unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "cn_dns='223\.5\.5\.5'"; then
+  echo "[ERROR] 99-zwrt-build-defaults should keep Prism cn_dns exclusively on SmartDNS (127.0.0.1:6053)" >&2
+  exit 1
+fi
 unsquashfs -cat "$ROOTFS" etc/uci-defaults/99-zwrt-build-defaults | grep -q "active_profile='/etc/prism/profiles/custom\.yaml'" || { echo "[ERROR] 99-zwrt-build-defaults missing Prism custom.yaml profile" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/smartdns/custom.conf | grep -q '^serve-expired-ttl 86400' || { echo "[ERROR] smartdns custom.conf missing serve-expired-ttl" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/smartdns/custom.conf | grep -q '^cache-checkpoint-time 0' || { echo "[ERROR] smartdns custom.conf missing cache-checkpoint-time 0" >&2; exit 1; }
 unsquashfs -cat "$ROOTFS" etc/prism/profiles/custom.yaml | grep -q '^rule-providers:' || { echo "[ERROR] prism custom.yaml missing rule-providers" >&2; exit 1; }
 if unsquashfs -cat "$ROOTFS" etc/prism/profiles/custom.yaml | grep -q '^proxy-providers:'; then
   echo "[ERROR] Uncommented proxy-providers subscription found in /etc/prism/profiles/custom.yaml" >&2
+  exit 1
+fi
+if unsquashfs -cat "$ROOTFS" etc/prism/profiles/custom.yaml | grep -q 'proxies: \[DIRECT\]'; then
+  echo "[ERROR] Fallback proxies: [DIRECT] trap found in /etc/prism/profiles/custom.yaml" >&2
   exit 1
 fi
 unsquashfs -cat "$ROOTFS" etc/hotplug.d/net/95-zwrt-usbwan-autobind | grep -q 'network\.usbwan\.device=' || { echo "[ERROR] 95-zwrt-usbwan-autobind missing usbwan auto-bind logic" >&2; exit 1; }

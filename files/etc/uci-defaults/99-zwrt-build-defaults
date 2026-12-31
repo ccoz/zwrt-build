@@ -282,7 +282,6 @@ if [ -f /etc/config/prism ] && is_new prism; then
 
 	uci -q delete prism.config.cn_dns
 	uci add_list prism.config.cn_dns='127.0.0.1:6053'
-	uci add_list prism.config.cn_dns='223.5.5.5'
 
 	uci -q delete prism.config.proxy_dns
 	uci add_list prism.config.proxy_dns='https://1.1.1.1/dns-query#节点选择&disable-qtype-65=true'
